@@ -4,9 +4,14 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
+    <AssemblyName>ns-downloader</AssemblyName>          <!-- nome do .exe -->
+    <RootNamespace>ns_ytdlp_gui</RootNamespace>          <!-- namespace base -->
     <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CliWrap" Version="3.6.6" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="icon.ico" />
   </ItemGroup>
 </Project>
