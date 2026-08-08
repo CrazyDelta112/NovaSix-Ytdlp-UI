@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,12 +14,14 @@ using System.Windows.Input;
 using CliWrap;
 using CliWrap.EventStream;
 
+#pragma warning disable CS0067
 
 namespace ns_ytdlp_gui
 {
     public partial class MainWindow : Window
     {
         private readonly string ytDlpPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Tool", "yt-dlp.exe");
+        private readonly string ffmpegPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Tool", "ffmpeg.exe");
         private ObservableCollection<DownloadItem> downloadItems = new();
         private string outputPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\Downloads";
 
@@ -39,6 +43,11 @@ namespace ns_ytdlp_gui
                 MessageBox.Show("yt-dlp.exe not found in Tool folder. Please download it and place it there.", "Missing dependency", MessageBoxButton.OK, MessageBoxImage.Error);
                 btnDownload.IsEnabled = false;
                 btnAddQueue.IsEnabled = false;
+            }
+
+            if (!File.Exists(ffmpegPath))
+            {
+                MessageBox.Show("ffmpeg.exe not found in Tool folder. Video downloads may not merge audio correctly. Please download ffmpeg and place it in the Tool folder.", "Missing ffmpeg", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -86,14 +95,14 @@ namespace ns_ytdlp_gui
         private async void BtnDownload_Click(object sender, RoutedEventArgs e)
         {
             var url = txtUrl.Text.Trim();
-            var format = ((ComboBoxItem)cmbFormat.SelectedItem).Content.ToString()!.ToLower();
+            var format = ((ComboBoxItem)cmbFormat.SelectedItem).Content.ToString()!;
             await StartDownload(url, format);
         }
 
         private async void BtnAddQueue_Click(object sender, RoutedEventArgs e)
         {
             var url = txtUrl.Text.Trim();
-            var format = ((ComboBoxItem)cmbFormat.SelectedItem).Content.ToString()!.ToLower();
+            var format = ((ComboBoxItem)cmbFormat.SelectedItem).Content.ToString()!;
             var item = new DownloadItem { Title = url, Url = url, Status = "Queued", Format = format, StatusIcon = "⌛", StatusColor = "#FFAAAAAA" };
             downloadItems.Add(item);
             txtUrl.Clear();
@@ -122,15 +131,40 @@ namespace ns_ytdlp_gui
             item.StatusIcon = "▼";
             item.StatusColor = "#FF6C8CFF";
             item.ShowProgress = true;
+            item.IsDownloading = true;
             txtStatus.Text = $"Starting download: {item.Title}";
 
             var tempFileName = $"novasix_{Guid.NewGuid():N}";
             var outputTemplate = Path.Combine(OutputPath, $"{tempFileName}.%(ext)s");
-            var arguments = $"-f best -o \"{outputTemplate}\" --no-playlist \"{item.Url}\"";
-            if (item.Format == "mp3")
+
+            // Argumentos corrigidos para mesclar vídeo e áudio em MP4
+            string arguments;
+            if (item.Format.Contains("mp3", StringComparison.OrdinalIgnoreCase))
             {
                 arguments = $"-x --audio-format mp3 -o \"{outputTemplate}\" --no-playlist \"{item.Url}\"";
             }
+            else
+            {
+                var match = Regex.Match(item.Format, @"\((\d+)p\)");
+                string qualityArg = "best";
+                if (match.Success)
+                {
+                    var height = match.Groups[1].Value;
+                    // Seleciona o melhor vídeo e áudio, mescla em MP4
+                    qualityArg = $"bestvideo[height<={height}]+bestaudio/best[height<={height}]";
+                }
+                arguments = $"-f \"{qualityArg}\" --merge-output-format mp4 -o \"{outputTemplate}\" --no-playlist \"{item.Url}\"";
+            }
+
+            // Se o ffmpeg estiver disponível, adiciona seu local
+            if (File.Exists(ffmpegPath))
+            {
+                arguments += $" --ffmpeg-location \"{ffmpegPath}\"";
+            }
+
+            // Token de cancelamento
+            item.CancellationTokenSource = new CancellationTokenSource();
+            var token = item.CancellationTokenSource.Token;
 
             string fullLog = "";
             try
@@ -141,6 +175,9 @@ namespace ns_ytdlp_gui
 
                 await foreach (var cmdEvent in cmd.ListenAsync())
                 {
+                    if (token.IsCancellationRequested)
+                        break;
+
                     switch (cmdEvent)
                     {
                         case StartedCommandEvent:
@@ -163,8 +200,15 @@ namespace ns_ytdlp_gui
                             fullLog += "[STDERR] " + stdErr.Text + Environment.NewLine;
                             break;
                         case ExitedCommandEvent exited:
-                            fullLog += $"[EXIT CODE] {exited.ExitCode}" + Environment.NewLine;
-                            if (exited.ExitCode == 0)
+                            if (token.IsCancellationRequested)
+                            {
+                                item.Status = "Cancelled";
+                                item.StatusIcon = "✗";
+                                item.StatusColor = "#FFAAAAAA";
+                                item.ShowProgress = false;
+                                txtStatus.Text = $"Cancelled: {item.Title}";
+                            }
+                            else if (exited.ExitCode == 0)
                             {
                                 var files = Directory.GetFiles(OutputPath, $"{tempFileName}.*");
                                 if (files.Length > 0)
@@ -205,6 +249,14 @@ namespace ns_ytdlp_gui
                     }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                item.Status = "Cancelled";
+                item.StatusIcon = "✗";
+                item.StatusColor = "#FFAAAAAA";
+                item.ShowProgress = false;
+                txtStatus.Text = $"Cancelled: {item.Title}";
+            }
             catch (Exception ex)
             {
                 item.Status = $"Error: {ex.Message}";
@@ -213,6 +265,11 @@ namespace ns_ytdlp_gui
                 item.ShowProgress = false;
                 txtStatus.Text = "Error occurred";
                 MessageBox.Show($"Exception: {ex.Message}\n\nLog:\n{fullLog}", "Download Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                item.IsDownloading = false;
+                item.CancellationTokenSource?.Dispose();
             }
         }
 
@@ -246,6 +303,9 @@ namespace ns_ytdlp_gui
         private string _filePath = "";
         private string _statusIcon = "";
         private string _statusColor = "#FFFFFFFF";
+        private bool _isDownloading;
+
+        public CancellationTokenSource? CancellationTokenSource { get; set; }
 
         public string Title { get => _title; set { _title = value; OnPropertyChanged(nameof(Title)); } }
         public string Url { get => _url; set { _url = value; OnPropertyChanged(nameof(Url)); } }
@@ -257,6 +317,11 @@ namespace ns_ytdlp_gui
         public string FilePath { get => _filePath; set { _filePath = value; OnPropertyChanged(nameof(FilePath)); } }
         public string StatusIcon { get => _statusIcon; set { _statusIcon = value; OnPropertyChanged(nameof(StatusIcon)); } }
         public string StatusColor { get => _statusColor; set { _statusColor = value; OnPropertyChanged(nameof(StatusColor)); } }
+        public bool IsDownloading
+        {
+            get => _isDownloading;
+            set { _isDownloading = value; OnPropertyChanged(nameof(IsDownloading)); }
+        }
 
         public ICommand OpenCommand => new RelayCommand(_ =>
         {
@@ -264,6 +329,11 @@ namespace ns_ytdlp_gui
             {
                 Process.Start("explorer.exe", $"/select,\"{FilePath}\"");
             }
+        });
+
+        public ICommand CancelCommand => new RelayCommand(_ =>
+        {
+            CancellationTokenSource?.Cancel();
         });
 
         public event PropertyChangedEventHandler? PropertyChanged;

@@ -15,15 +15,16 @@ This project is maintained by one person in their free time and is constantly be
 
 ## Essential dependency
 
-This application will not work without **yt-dlp**, which is the engine responsible for the entire download process. yt-dlp is a separate project, maintained by other people, and it is the core piece that makes this application possible. You can download it for free at:
+This application will not work without **yt-dlp** & **ffmpeg**, which is the engine responsible for the entire download process. yt-dlp is a separate project, maintained by other people, and it is the core piece that makes this application possible. You can download it for free at:
 
 https://github.com/yt-dlp/yt-dlp/releases
+https://www.gyan.dev/ffmpeg/builds/
 
 ## How to use
 
 1. Download the .zip file from the latest version in the Releases section
 2. Extract it to any folder
-3. Place `yt-dlp.exe` inside the `Tool` folder (the same structure that came in the .zip)
+3. Place `yt-dlp.exe` & `ffmpeg.exe` inside the `Tool` folder (the same structure that came in the .zip)
 4. Run `ns_ytdlp_gui.exe`
 5. Paste the video URL, choose the format, and click Download
 
