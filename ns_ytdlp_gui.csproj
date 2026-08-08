@@ -4,7 +4,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
-    <AssemblyName>ns-downloader</AssemblyName>          <!-- nome do .exe -->
+    <AssemblyName>ns-ytdlp-gui</AssemblyName>          <!-- nome do .exe -->
     <RootNamespace>ns_ytdlp_gui</RootNamespace>          <!-- namespace base -->
     <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
